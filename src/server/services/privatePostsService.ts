@@ -7,8 +7,8 @@ import { BLOG_DIR } from '../config';
 // can't import from src/lib, and ESM-only packages (remark) can't be required here,
 // so markdown is shipped raw and rendered client-side with react-markdown.
 
-function generateSlug(title: string): string {
-    return title
+function generateSlug(title: unknown): string {
+    return String(title ?? '')
         .toLowerCase()
         .replace(/[\(\)\?\[\]]/g, '')
         .replace(/[^a-z0-9-\s]/g, '')
@@ -51,7 +51,7 @@ export function getPrivatePostsMeta(): PrivatePostMeta[] {
             const { data } = matter(fs.readFileSync(path.join(BLOG_DIR, filename), 'utf8'));
             return {
                 slug: generateSlug(data.title),
-                title: data.title,
+                title: String(data.title ?? ''),
                 date: data.date,
                 isPrivate: true as const,
             };

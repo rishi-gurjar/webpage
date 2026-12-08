@@ -9,6 +9,7 @@ import { getDailyFriend } from '../services/friendsService';
 import { getPrivatePostsMeta, getPrivatePost } from '../services/privatePostsService';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 const router = express.Router();
 const supabaseUrl = process.env.SUPA_URL
 const supabaseKey = process.env.SUPA_KEY;
@@ -222,8 +223,43 @@ router.get('/nudge/user-data', async (req: any, res: any) => {
     }
 });
 
-// Private posts (frontmatter `private: true`) — served only from this local machine
-router.get('/private-posts', (_req, res) => {
+// Private posts (frontmatter `private: true`) — require PRIVATE_POSTS_PASSWORD
+// in the x-private-password header. Fails closed if the env var is unset, and
+// locks an IP out for 15 min after 10 wrong guesses.
+const PRIVATE_FAIL_LIMIT = 10;
+const PRIVATE_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const privateFails = new Map<string, { count: number; first: number }>();
+
+function requirePrivatePassword(req: express.Request, res: express.Response, next: express.NextFunction) {
+    const expected = process.env.PRIVATE_POSTS_PASSWORD;
+    if (!expected) {
+        res.status(503).json({ error: 'Private posts disabled' });
+        return;
+    }
+    const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+    const now = Date.now();
+    const rec = privateFails.get(ip);
+    if (rec && now - rec.first > PRIVATE_FAIL_WINDOW_MS) privateFails.delete(ip);
+    const current = privateFails.get(ip);
+    if (current && current.count >= PRIVATE_FAIL_LIMIT) {
+        res.status(429).json({ error: 'Too many attempts' });
+        return;
+    }
+
+    const given = req.headers['x-private-password'];
+    const a = crypto.createHash('sha256').update(typeof given === 'string' ? given : '').digest();
+    const b = crypto.createHash('sha256').update(expected).digest();
+    if (!crypto.timingSafeEqual(a, b)) {
+        privateFails.set(ip, { count: (current?.count || 0) + 1, first: current?.first || now });
+        console.log(`Private posts: bad password from ${ip}`);
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+    }
+    privateFails.delete(ip);
+    next();
+}
+
+router.get('/private-posts', requirePrivatePassword, (_req, res) => {
     try {
         const posts = getPrivatePostsMeta();
         console.log(`/api/private-posts served: ${posts.length}`);
@@ -234,7 +270,7 @@ router.get('/private-posts', (_req, res) => {
     }
 });
 
-router.get('/private-posts/:slug', (req, res) => {
+router.get('/private-posts/:slug', requirePrivatePassword, (req, res) => {
     try {
         const post = getPrivatePost(req.params.slug);
         if (!post) {
@@ -250,7 +286,7 @@ router.get('/private-posts/:slug', (req, res) => {
 });
 
 // Images referenced by private posts — files live under public/ but are gitignored
-router.get('/private-image', (req, res) => {
+router.get('/private-image', requirePrivatePassword, (req, res) => {
     const p = typeof req.query.p === 'string' ? req.query.p : '';
     const publicDir = path.join(process.cwd(), 'public');
     const resolved = path.resolve(publicDir, decodeURIComponent(p).replace(/^\/+/, ''));

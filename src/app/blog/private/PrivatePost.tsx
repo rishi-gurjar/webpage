@@ -6,7 +6,7 @@ import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { formatBlogDate } from '@/lib/dateUtils';
-import { fetchPrivatePost, PrivatePostData } from '@/lib/privatePosts';
+import { fetchPrivatePost, hasPrivateSession, PrivatePostData } from '@/lib/privatePosts';
 import { PrivateImg } from '../PrivateImg';
 import { PageTracker } from '../PageTracker';
 
@@ -27,7 +27,7 @@ export function PrivatePost() {
 
   useEffect(() => {
     if (!slug) return;
-    if (!sessionStorage.getItem('blog_private_unlocked')) {
+    if (!hasPrivateSession()) {
       router.replace('/blog');
       return;
     }

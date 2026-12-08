@@ -1,6 +1,27 @@
 import { API_URL } from './api';
 
-const NGROK_HEADERS = { 'ngrok-skip-browser-warning': 'true' };
+const PASSWORD_KEY = 'blog_private_pw';
+export const UNLOCK_KEY = 'blog_private_unlocked';
+
+export function setPrivatePassword(pw: string) {
+  sessionStorage.setItem(PASSWORD_KEY, pw);
+}
+
+export function clearPrivateSession() {
+  sessionStorage.removeItem(PASSWORD_KEY);
+  sessionStorage.removeItem(UNLOCK_KEY);
+}
+
+export function hasPrivateSession(): boolean {
+  return !!sessionStorage.getItem(UNLOCK_KEY) && !!sessionStorage.getItem(PASSWORD_KEY);
+}
+
+export function privateHeaders(): Record<string, string> {
+  return {
+    'ngrok-skip-browser-warning': 'true',
+    'x-private-password': sessionStorage.getItem(PASSWORD_KEY) || '',
+  };
+}
 
 export interface PrivatePostData {
   slug: string;
@@ -22,7 +43,7 @@ export function privateImageApiUrl(src: string): string {
 export function fetchPrivatePost(slug: string): Promise<PrivatePostData> {
   let p = postCache.get(slug);
   if (!p) {
-    p = fetch(`${API_URL}/api/private-posts/${slug}`, { headers: NGROK_HEADERS })
+    p = fetch(`${API_URL}/api/private-posts/${slug}`, { headers: privateHeaders() })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -43,7 +64,7 @@ export function prefetchImage(src: string): Promise<string> {
   const key = privateImageApiUrl(src);
   let p = imageCache.get(key);
   if (!p) {
-    p = fetch(key, { headers: NGROK_HEADERS })
+    p = fetch(key, { headers: privateHeaders() })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.blob();

@@ -8,7 +8,14 @@ import { PageTracker } from './PageTracker';
 import { BlogList } from './BlogList';
 import { API_URL } from '@/lib/api';
 import { formatBlogDate } from '@/lib/dateUtils';
-import { warmPrivatePosts } from '@/lib/privatePosts';
+import {
+  warmPrivatePosts,
+  privateHeaders,
+  setPrivatePassword,
+  clearPrivateSession,
+  hasPrivateSession,
+  UNLOCK_KEY,
+} from '@/lib/privatePosts';
 
 interface Post {
   slug: string;
@@ -19,8 +26,6 @@ interface Post {
   isPrivate?: boolean;
 }
 
-const UNLOCK_KEY = 'blog_private_unlocked';
-
 export function BlogLanding({ posts }: { posts: Post[] }) {
   const [unlocked, setUnlocked] = useState(false);
   const [privatePosts, setPrivatePosts] = useState<Post[]>([]);
@@ -29,17 +34,25 @@ export function BlogLanding({ posts }: { posts: Post[] }) {
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (sessionStorage.getItem(UNLOCK_KEY)) {
-      setUnlocked(true);
+    if (hasPrivateSession()) {
       fetchPrivatePosts();
+    } else {
+      clearPrivateSession();
     }
   }, []);
 
   async function fetchPrivatePosts() {
     try {
       const res = await fetch(`${API_URL}/api/private-posts`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' },
+        headers: privateHeaders(),
       });
+      if (res.status === 401 || res.status === 429) {
+        clearPrivateSession();
+        setUnlocked(false);
+        return;
+      }
+      sessionStorage.setItem(UNLOCK_KEY, '1');
+      setUnlocked(true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Post[] = await res.json();
       const mapped = data.map(p => ({
@@ -62,8 +75,9 @@ export function BlogLanding({ posts }: { posts: Post[] }) {
 
     if (clickCount.current >= 3) {
       clickCount.current = 0;
-      sessionStorage.setItem(UNLOCK_KEY, '1');
-      setUnlocked(true);
+      const pw = window.prompt('Password');
+      if (!pw) return;
+      setPrivatePassword(pw);
       fetchPrivatePosts();
     } else {
       clickTimer.current = setTimeout(() => {
