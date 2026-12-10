@@ -169,7 +169,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // Add helper function to get post data
 async function getPost(slug: string): Promise<BlogPost | null> {
   const blogDir = path.join(process.cwd(), 'src/blog-content');
-  const allFiles = fs.readdirSync(blogDir);
+  const allFiles = fs.readdirSync(blogDir).filter(f => f.endsWith('.md'));
   
   // Filter to only include files, not directories
   const files = allFiles.filter(filename => {
@@ -200,7 +200,7 @@ async function getPost(slug: string): Promise<BlogPost | null> {
 
 export async function generateStaticParams() {
   const blogDir = path.join(process.cwd(), 'src/blog-content');
-  const files = fs.readdirSync(blogDir);
+  const files = fs.readdirSync(blogDir).filter(f => f.endsWith('.md'));
   
   return files
     .filter(filename => {
@@ -230,7 +230,7 @@ function processImagePaths(content: string): string {
 export default async function BlogPost({ params }: Props) {
   const { slug } = await params;
   const blogDir = path.join(process.cwd(), 'src/blog-content');
-  const allFiles = fs.readdirSync(blogDir);
+  const allFiles = fs.readdirSync(blogDir).filter(f => f.endsWith('.md'));
   
   // Filter to get only files, not directories
   const files = allFiles.filter(filename => {

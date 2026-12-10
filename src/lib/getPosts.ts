@@ -6,7 +6,7 @@ import { formatBlogDate } from './dateUtils';
 
 export async function getPosts() {
   const blogDir = path.join(process.cwd(), 'src/blog-content');
-  const allFiles = await fs.readdir(blogDir);
+  const allFiles = (await fs.readdir(blogDir)).filter(f => f.endsWith('.md'));
   
   const posts = [];
   

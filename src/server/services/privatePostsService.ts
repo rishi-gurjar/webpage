@@ -33,7 +33,7 @@ export interface PrivatePost extends PrivatePostMeta {
 }
 
 function listPrivateFiles(): string[] {
-    return fs.readdirSync(BLOG_DIR).filter(filename => {
+    return fs.readdirSync(BLOG_DIR).filter(filename => filename.endsWith('.md')).filter(filename => {
         const filePath = path.join(BLOG_DIR, filename);
         try {
             if (!fs.statSync(filePath).isFile()) return false;

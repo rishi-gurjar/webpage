@@ -1,26 +1,17 @@
 import { API_URL } from './api';
 
-const PASSWORD_KEY = 'blog_private_pw';
 export const UNLOCK_KEY = 'blog_private_unlocked';
 
-export function setPrivatePassword(pw: string) {
-  sessionStorage.setItem(PASSWORD_KEY, pw);
-}
-
 export function clearPrivateSession() {
-  sessionStorage.removeItem(PASSWORD_KEY);
   sessionStorage.removeItem(UNLOCK_KEY);
 }
 
 export function hasPrivateSession(): boolean {
-  return !!sessionStorage.getItem(UNLOCK_KEY) && !!sessionStorage.getItem(PASSWORD_KEY);
+  return !!sessionStorage.getItem(UNLOCK_KEY);
 }
 
 export function privateHeaders(): Record<string, string> {
-  return {
-    'ngrok-skip-browser-warning': 'true',
-    'x-private-password': sessionStorage.getItem(PASSWORD_KEY) || '',
-  };
+  return { 'ngrok-skip-browser-warning': 'true' };
 }
 
 export interface PrivatePostData {

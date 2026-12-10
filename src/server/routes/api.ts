@@ -9,7 +9,6 @@ import { getDailyFriend } from '../services/friendsService';
 import { getPrivatePostsMeta, getPrivatePost } from '../services/privatePostsService';
 import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
 const router = express.Router();
 const supabaseUrl = process.env.SUPA_URL
 const supabaseKey = process.env.SUPA_KEY;
@@ -223,43 +222,58 @@ router.get('/nudge/user-data', async (req: any, res: any) => {
     }
 });
 
-// Private posts (frontmatter `private: true`) — require PRIVATE_POSTS_PASSWORD
-// in the x-private-password header. Fails closed if the env var is unset, and
-// locks an IP out for 15 min after 10 wrong guesses.
-const PRIVATE_FAIL_LIMIT = 10;
-const PRIVATE_FAIL_WINDOW_MS = 15 * 60 * 1000;
-const privateFails = new Map<string, { count: number; first: number }>();
+// Private posts (frontmatter `private: true`) — only served to requests coming
+// from the same network as this machine (home wifi). The server periodically
+// looks up its own public IPv4/IPv6; clients must match the IPv4 exactly or
+// share the IPv6 /64 prefix. Extra IPs can be allowed via PRIVATE_ALLOWED_IPS
+// (comma-separated). Fails closed until the public IP is known.
+const homeIps: { v4: string | null; v6Prefix: string | null } = { v4: null, v6Prefix: null };
 
-function requirePrivatePassword(req: express.Request, res: express.Response, next: express.NextFunction) {
-    const expected = process.env.PRIVATE_POSTS_PASSWORD;
-    if (!expected) {
-        res.status(503).json({ error: 'Private posts disabled' });
-        return;
-    }
-    const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
-    const now = Date.now();
-    const rec = privateFails.get(ip);
-    if (rec && now - rec.first > PRIVATE_FAIL_WINDOW_MS) privateFails.delete(ip);
-    const current = privateFails.get(ip);
-    if (current && current.count >= PRIVATE_FAIL_LIMIT) {
-        res.status(429).json({ error: 'Too many attempts' });
-        return;
-    }
+function v6Prefix(ip: string): string | null {
+    if (!ip.includes(':')) return null;
+    const [head, tail = ''] = ip.toLowerCase().split('::');
+    const h = head ? head.split(':') : [];
+    const t = tail ? tail.split(':') : [];
+    const groups = ip.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h;
+    return groups.slice(0, 4).map(g => parseInt(g, 16).toString(16)).join(':');
+}
 
-    const given = req.headers['x-private-password'];
-    const a = crypto.createHash('sha256').update(typeof given === 'string' ? given : '').digest();
-    const b = crypto.createHash('sha256').update(expected).digest();
-    if (!crypto.timingSafeEqual(a, b)) {
-        privateFails.set(ip, { count: (current?.count || 0) + 1, first: current?.first || now });
-        console.log(`Private posts: bad password from ${ip}`);
-        res.status(401).json({ error: 'Unauthorized' });
+async function refreshHomeIps() {
+    const get = (url: string) => fetch(url, { signal: AbortSignal.timeout(5000) }).then(r => r.text()).then(t => t.trim()).catch(() => null);
+    const [v4, v6] = await Promise.all([get('https://api.ipify.org'), get('https://api6.ipify.org')]);
+    if (v4 && /^\d+\.\d+\.\d+\.\d+$/.test(v4)) homeIps.v4 = v4;
+    if (v6 && v6.includes(':')) homeIps.v6Prefix = v6Prefix(v6);
+    console.log(`Private posts: home network v4=${homeIps.v4} v6=${homeIps.v6Prefix}::/64`);
+}
+refreshHomeIps();
+setInterval(refreshHomeIps, 10 * 60 * 1000);
+
+function clientIp(req: express.Request): string {
+    // ngrok appends the real client IP last; earlier entries are client-controlled.
+    const xff = req.headers['x-forwarded-for'];
+    const raw = xff ? String(xff).split(',').pop()!.trim() : req.socket.remoteAddress || '';
+    return raw.replace(/^::ffff:/, '');
+}
+
+function isHomeNetwork(ip: string, direct: boolean): boolean {
+    if (direct && (ip === '127.0.0.1' || ip === '::1')) return true;
+    const extra = (process.env.PRIVATE_ALLOWED_IPS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (extra.includes(ip)) return true;
+    if (homeIps.v4 && ip === homeIps.v4) return true;
+    return !!homeIps.v6Prefix && v6Prefix(ip) === homeIps.v6Prefix;
+}
+
+function requireHomeNetwork(req: express.Request, res: express.Response, next: express.NextFunction) {
+    const ip = clientIp(req);
+    if (!isHomeNetwork(ip, !req.headers['x-forwarded-for'])) {
+        console.log(`Private posts: denied ${ip}`);
+        res.status(403).json({ error: 'Forbidden' });
         return;
     }
-    privateFails.delete(ip);
     next();
 }
 
-router.get('/private-posts', requirePrivatePassword, (_req, res) => {
+router.get('/private-posts', requireHomeNetwork, (_req, res) => {
     try {
         const posts = getPrivatePostsMeta();
         console.log(`/api/private-posts served: ${posts.length}`);
@@ -270,7 +284,7 @@ router.get('/private-posts', requirePrivatePassword, (_req, res) => {
     }
 });
 
-router.get('/private-posts/:slug', requirePrivatePassword, (req, res) => {
+router.get('/private-posts/:slug', requireHomeNetwork, (req, res) => {
     try {
         const post = getPrivatePost(req.params.slug);
         if (!post) {
@@ -286,7 +300,7 @@ router.get('/private-posts/:slug', requirePrivatePassword, (req, res) => {
 });
 
 // Images referenced by private posts — files live under public/ but are gitignored
-router.get('/private-image', requirePrivatePassword, (req, res) => {
+router.get('/private-image', requireHomeNetwork, (req, res) => {
     const p = typeof req.query.p === 'string' ? req.query.p : '';
     const publicDir = path.join(process.cwd(), 'public');
     const resolved = path.resolve(publicDir, decodeURIComponent(p).replace(/^\/+/, ''));

@@ -11,7 +11,6 @@ import { formatBlogDate } from '@/lib/dateUtils';
 import {
   warmPrivatePosts,
   privateHeaders,
-  setPrivatePassword,
   clearPrivateSession,
   hasPrivateSession,
   UNLOCK_KEY,
@@ -46,7 +45,7 @@ export function BlogLanding({ posts }: { posts: Post[] }) {
       const res = await fetch(`${API_URL}/api/private-posts`, {
         headers: privateHeaders(),
       });
-      if (res.status === 401 || res.status === 429) {
+      if (res.status === 403) {
         clearPrivateSession();
         setUnlocked(false);
         return;
@@ -75,9 +74,6 @@ export function BlogLanding({ posts }: { posts: Post[] }) {
 
     if (clickCount.current >= 3) {
       clickCount.current = 0;
-      const pw = window.prompt('Password');
-      if (!pw) return;
-      setPrivatePassword(pw);
       fetchPrivatePosts();
     } else {
       clickTimer.current = setTimeout(() => {

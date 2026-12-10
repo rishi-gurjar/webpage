@@ -7,7 +7,7 @@ import { generateSlug, isPrivatePost } from '@/lib/blog'
 export default function sitemap(): MetadataRoute.Sitemap {
     // Get all blog posts
     const blogDir = path.join(process.cwd(), 'src/blog-content')
-    const files = fs.readdirSync(blogDir)
+    const files = fs.readdirSync(blogDir).filter(f => f.endsWith('.md'))
 
     const posts = files.map((filename) => {
         const filePath = path.join(blogDir, filename)
